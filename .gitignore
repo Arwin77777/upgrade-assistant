@@ -1,0 +1,22 @@
+# Private planning notes: never commit these
+CLAUDE.md
+CLAUDE.local.md
+notes/
+.claude/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Web
+node_modules/
+dist/
