@@ -1,0 +1,101 @@
+"""Finds the changes between two versions of a package."""
+
+import re
+
+import psycopg
+from pydantic import BaseModel
+
+VersionNumbers = tuple[int, int, int]
+
+
+class ChangeOut(BaseModel):
+    version: str
+    section: str
+    is_breaking: bool
+    text: str
+    source_url: str
+
+
+class UpgradeOut(BaseModel):
+    package: str
+    from_version: str
+    to_version: str
+    total: int
+    labelled_breaking: int
+    changes: list[ChangeOut]
+
+
+def parse_version(version: str) -> VersionNumbers:
+    major, minor, patch = version.split(".")
+    return int(major), int(minor), int(patch)
+
+
+def package_exists(connection: psycopg.Connection, package: str) -> bool:
+    row = connection.execute("SELECT 1 FROM packages WHERE name = %s", (package,))
+    return row.fetchone() is not None
+
+
+def version_exists(connection: psycopg.Connection, package: str, version: str) -> bool:
+    row = connection.execute(
+        """
+        SELECT 1
+        FROM versions v
+        JOIN packages p ON p.id = v.package_id
+        WHERE p.name = %s AND v.version = %s
+        """,
+        (package, version),
+    )
+    return row.fetchone() is not None
+
+
+def find_changes(
+    connection: psycopg.Connection,
+    package: str,
+    from_version: VersionNumbers,
+    to_version: VersionNumbers,
+    breaking_only: bool = False,
+) -> list[ChangeOut]:
+    """Changes after from_version, up to and including to_version."""
+    rows = connection.execute(
+        """
+        SELECT v.version, c.section, c.is_breaking, c.text, d.source_url, d.commit_sha
+        FROM versions v
+        JOIN packages p ON p.id = v.package_id
+        JOIN changes c ON c.version_id = v.id
+        JOIN documents d ON d.id = c.document_id
+        WHERE p.name = %(package)s
+          AND NOT v.is_prerelease
+          -- Postgres compares these left to right: major, then minor, then patch.
+          AND (v.major, v.minor, v.patch) >  (%(from_major)s, %(from_minor)s, %(from_patch)s)
+          AND (v.major, v.minor, v.patch) <= (%(to_major)s, %(to_minor)s, %(to_patch)s)
+          AND (c.is_breaking OR NOT %(breaking_only)s)
+        ORDER BY v.major, v.minor, v.patch, c.id
+        """,
+        {
+            "package": package,
+            "from_major": from_version[0],
+            "from_minor": from_version[1],
+            "from_patch": from_version[2],
+            "to_major": to_version[0],
+            "to_minor": to_version[1],
+            "to_patch": to_version[2],
+            "breaking_only": breaking_only,
+        },
+    ).fetchall()
+
+    return [
+        ChangeOut(
+            version=row["version"],
+            section=row["section"],
+            is_breaking=row["is_breaking"],
+            text=row["text"],
+            source_url=link_to_version(row["source_url"], row["commit_sha"], row["version"]),
+        )
+        for row in rows
+    ]
+
+
+def link_to_version(source_url: str, commit_sha: str, version: str) -> str:
+    """Link to the version's heading, in the exact copy of the file we loaded."""
+    file_url = re.sub(r"/blob/[^/]+/", f"/blob/{commit_sha}/", source_url, count=1)
+    return f"{file_url}#v{version.replace('.', '')}"
