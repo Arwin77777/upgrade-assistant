@@ -26,6 +26,36 @@ class UpgradeOut(BaseModel):
     changes: list[ChangeOut]
 
 
+# Shared by the list and the search, so both use the same version rule.
+FROM_CHANGES = """
+    FROM versions v
+    JOIN packages p ON p.id = v.package_id
+    JOIN changes c ON c.version_id = v.id
+    JOIN documents d ON d.id = c.document_id
+    WHERE p.name = %(package)s
+      AND NOT v.is_prerelease
+      -- Postgres compares these left to right: major, then minor, then patch.
+      AND (v.major, v.minor, v.patch) >  (%(from_major)s, %(from_minor)s, %(from_patch)s)
+      AND (v.major, v.minor, v.patch) <= (%(to_major)s, %(to_minor)s, %(to_patch)s)
+"""
+CHANGE_COLUMNS = """
+    v.version, d.kind, c.section, c.is_breaking, c.text, d.source_url, d.commit_sha
+"""
+
+
+def range_values(package: str, start: VersionNumbers, end: VersionNumbers) -> dict:
+    """The values that FROM_CHANGES needs."""
+    return {
+        "package": package,
+        "from_major": start[0],
+        "from_minor": start[1],
+        "from_patch": start[2],
+        "to_major": end[0],
+        "to_minor": end[1],
+        "to_patch": end[2],
+    }
+
+
 def parse_version(version: str) -> VersionNumbers:
     major, minor, patch = version.split(".")
     return int(major), int(minor), int(patch)
@@ -58,43 +88,29 @@ def find_changes(
 ) -> list[ChangeOut]:
     """Changes after from_version, up to and including to_version."""
     rows = connection.execute(
-        """
-        SELECT v.version, d.kind, c.section, c.is_breaking, c.text, d.source_url, d.commit_sha
-        FROM versions v
-        JOIN packages p ON p.id = v.package_id
-        JOIN changes c ON c.version_id = v.id
-        JOIN documents d ON d.id = c.document_id
-        WHERE p.name = %(package)s
-          AND NOT v.is_prerelease
-          -- Postgres compares these left to right: major, then minor, then patch.
-          AND (v.major, v.minor, v.patch) >  (%(from_major)s, %(from_minor)s, %(from_patch)s)
-          AND (v.major, v.minor, v.patch) <= (%(to_major)s, %(to_minor)s, %(to_patch)s)
+        f"""
+        SELECT {CHANGE_COLUMNS}
+        {FROM_CHANGES}
           AND (c.is_breaking OR NOT %(breaking_only)s)
         ORDER BY v.major, v.minor, v.patch, c.id
         """,
         {
-            "package": package,
-            "from_major": from_version[0],
-            "from_minor": from_version[1],
-            "from_patch": from_version[2],
-            "to_major": to_version[0],
-            "to_minor": to_version[1],
-            "to_patch": to_version[2],
+            **range_values(package, from_version, to_version),
             "breaking_only": breaking_only,
         },
-    ).fetchall()
+    )
+    return [to_change(row) for row in rows]
 
-    return [
-        ChangeOut(
-            version=row["version"],
-            kind=row["kind"],
-            section=row["section"],
-            is_breaking=row["is_breaking"],
-            text=row["text"],
-            source_url=link_to_source(row),
-        )
-        for row in rows
-    ]
+
+def to_change(row: dict) -> ChangeOut:
+    return ChangeOut(
+        version=row["version"],
+        kind=row["kind"],
+        section=row["section"],
+        is_breaking=row["is_breaking"],
+        text=row["text"],
+        source_url=link_to_source(row),
+    )
 
 
 def link_to_source(row: dict) -> str:
