@@ -2,11 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
 from app.changelog import parse_changelog
+from app.changes import heading_anchor
 from app.db import get_connection
-from app.loader import Source, store
+from app.loader import Source, parse, store
 from app.main import app
 
 SOURCE = Source(
@@ -101,3 +102,32 @@ def test_errors(client, start, end, package, status):
 def test_health(client):
     response = client.get("/health")
     assert (response.status_code, response.json()) == (200, {"status": "ok"})
+
+
+def test_guide_is_listed_only_when_the_upgrade_reaches_its_version(client, connection):
+    guide = Source("demo", "example/demo", "MIT", "main", "docs/v9.md", "def456", "10.0.0")
+    connection.row_factory = tuple_row  # store() runs with the loader's plain rows
+    store(connection, guide, parse(guide, "# Upgrading\n\n## Update to v9.x\n\nDo this first."))
+    connection.row_factory = dict_row
+
+    def guide_links(start, end):
+        changes = get_changes(client, start, end).json()["changes"]
+        return [change["source_url"] for change in changes if change["kind"] == "guide"]
+
+    assert guide_links("9.0.0", "9.10.0") == []
+    assert guide_links("10.0.0", "11.0.0") == []
+    assert guide_links("9.0.0", "10.0.0") == [
+        "https://github.com/example/demo/blob/def456/docs/v9.md#update-to-v9x"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("heading", "anchor"),
+    [
+        ("v7.10.1", "v7101"),
+        ("`future.v8_middleware`", "futurev8_middleware"),
+        ("`meta`/`matches` `data` Values", "metamatches-data-values"),
+    ],
+)
+def test_heading_anchor_matches_github(heading, anchor):
+    assert heading_anchor(heading) == anchor

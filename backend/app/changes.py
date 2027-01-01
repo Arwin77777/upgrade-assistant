@@ -10,6 +10,7 @@ VersionNumbers = tuple[int, int, int]
 
 class ChangeOut(BaseModel):
     version: str
+    kind: str  # changelog or guide
     section: str
     is_breaking: bool
     text: str
@@ -58,7 +59,7 @@ def find_changes(
     """Changes after from_version, up to and including to_version."""
     rows = connection.execute(
         """
-        SELECT v.version, c.section, c.is_breaking, c.text, d.source_url, d.commit_sha
+        SELECT v.version, d.kind, c.section, c.is_breaking, c.text, d.source_url, d.commit_sha
         FROM versions v
         JOIN packages p ON p.id = v.package_id
         JOIN changes c ON c.version_id = v.id
@@ -86,16 +87,28 @@ def find_changes(
     return [
         ChangeOut(
             version=row["version"],
+            kind=row["kind"],
             section=row["section"],
             is_breaking=row["is_breaking"],
             text=row["text"],
-            source_url=link_to_version(row["source_url"], row["commit_sha"], row["version"]),
+            source_url=link_to_source(row),
         )
         for row in rows
     ]
 
 
-def link_to_version(source_url: str, commit_sha: str, version: str) -> str:
-    """Link to the version's heading, in the exact copy of the file we loaded."""
-    file_url = re.sub(r"/blob/[^/]+/", f"/blob/{commit_sha}/", source_url, count=1)
-    return f"{file_url}#v{version.replace('.', '')}"
+def link_to_source(row: dict) -> str:
+    """Link to the right heading, in the exact copy of the file we loaded."""
+    file_url = re.sub(
+        r"/blob/[^/]+/", f"/blob/{row['commit_sha']}/", row["source_url"], count=1
+    )
+    if row["kind"] == "guide":
+        heading = row["section"].split(" > ")[-1]
+    else:
+        heading = f"v{row['version']}"
+    return f"{file_url}#{heading_anchor(heading)}"
+
+
+def heading_anchor(heading: str) -> str:
+    """The name GitHub gives a heading in links: "Update to v6.x" is "update-to-v6x"."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")

@@ -41,7 +41,7 @@ class Release:
 
 def is_breaking(section: str, text: str) -> bool:
     """True if the source itself calls the change breaking."""
-    return bool(BREAKING_SECTION.match(section) or BREAKING_TEXT.search(text))
+    return bool(BREAKING_SECTION.search(section) or BREAKING_TEXT.search(text))
 
 
 def parse_changelog(markdown: str) -> list[Release]:

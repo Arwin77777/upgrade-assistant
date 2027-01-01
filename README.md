@@ -6,7 +6,7 @@ Tells JavaScript developers what will break when they upgrade a package, with a 
 
 **Status:** early development. It lists changes, but does not answer questions yet.
 
-So far it loads React Router's changelogs (versions 6 to 8) into Postgres, and an API lists the changes between two versions with a link to the source.
+So far it loads React Router's changelogs (versions 6 to 8) and its two migration guides (6 to 7, and 7 to 8) into Postgres, and an API lists the changes between two versions with a link to the source.
 
 ## Run it
 
@@ -19,7 +19,7 @@ docker compose up --build
 
 Then open http://127.0.0.1:8000/health. The API docs are at http://127.0.0.1:8000/docs.
 
-To load the changelogs, keep the app running and use a second terminal:
+To load the changelogs and guides, keep the app running and use a second terminal:
 
 ```powershell
 docker compose exec api python -m app.loader
