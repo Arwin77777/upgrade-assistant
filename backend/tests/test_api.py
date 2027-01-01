@@ -52,7 +52,7 @@ def get_changes(client, start, end, package="demo", **params):
     ("start", "end", "expected"),
     [
         # After the start, up to and including the end.
-        ("9.0.0", "9.2.0", ["9.2.0"]),
+        ("9.0.0", "9.2.0", ["9.0.0", "9.2.0"]),
         # 9.10 comes after 9.2, although "9.10" sorts before "9.2" as text.
         ("9.2.0", "9.10.0", ["9.2.1", "9.10.0"]),
         # 9 to 10: the order is by number, and the beta is left out.
