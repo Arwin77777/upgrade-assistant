@@ -1,5 +1,7 @@
 # Upgrade Assistant
 
+[![CI](https://github.com/Arwin77777/upgrade-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Arwin77777/upgrade-assistant/actions/workflows/ci.yml)
+
 Tells JavaScript developers what will break when they upgrade a package, with a link to the source for every claim. When the sources don't cover a question, it says "I don't know".
 
 **Status:** early development. It lists changes, but does not answer questions yet.
@@ -30,3 +32,15 @@ Then list what is labelled as breaking between two versions:
 http://127.0.0.1:8000/packages/react-router/changes?from=7.18.0&to=8.0.0&breaking_only=true
 
 The list covers versions after `from`, up to and including `to`. A change that is not labelled as breaking can still break your app.
+
+## Run the tests
+
+You need Python 3.13, and the database running (`docker compose up -d db`).
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest backend
+```
+
+The tests create their own database and delete it afterwards, so your loaded data is safe. GitHub Actions runs the same tests on every pull request.
