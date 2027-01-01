@@ -106,7 +106,7 @@ def answer(
     if missing := count_not_searchable(connection, package, start, end):
         raise AIError(f"{missing} changes have no embedding: run python -m app.embed")
 
-    [question_embedding] = ai.embed([body.question])
+    question_embedding = ai.embed_question(body.question)
     changes = search_changes(connection, package, start, end, question_embedding)
     return answer_question(
         ai, package, body.from_version, body.to_version, body.question, changes

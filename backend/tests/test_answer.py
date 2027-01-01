@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
-from app.ai import AIError, Claim, get_ai
+from app.ai import AIBusy, AIError, Claim, get_ai
 from app.changelog import parse_changelog
 from app.db import get_connection
 from app.embed import embed_missing
@@ -77,6 +77,36 @@ def test_loading_again_keeps_embeddings_and_an_edit_needs_a_new_one(connection, 
     assert embed_missing(connection, ai) == 0
     store(connection, SOURCE, parse_changelog(CHANGELOG.replace("Node 20", "Node 22")))
     assert embed_missing(connection, ai) == 1
+
+
+def test_embedding_waits_when_the_limit_is_reached(connection, ai, monkeypatch):
+    waits = []
+    monkeypatch.setattr("app.embed.time.sleep", waits.append)
+    store(connection, SOURCE, parse_changelog(CHANGELOG))
+    real_embed = ai.embed_changes
+
+    def busy_twice(changes):
+        if len(waits) < 2:
+            raise AIBusy("limit")
+        return real_embed(changes)
+
+    ai.embed_changes = busy_twice
+    assert embed_missing(connection, ai) == 4
+    assert waits == [60, 60]
+
+
+def test_embedding_gives_up_when_the_limit_lasts(connection, ai, monkeypatch):
+    waits = []
+    monkeypatch.setattr("app.embed.time.sleep", waits.append)
+    store(connection, SOURCE, parse_changelog(CHANGELOG))
+
+    def always_busy(changes):
+        raise AIBusy("limit")
+
+    ai.embed_changes = always_busy
+    with pytest.raises(AIBusy):
+        embed_missing(connection, ai)
+    assert len(waits) == 5
 
 
 def test_search_puts_the_closest_change_first_and_stays_in_the_range(client, ai):
@@ -157,10 +187,10 @@ def test_bad_requests_never_reach_the_ai(client, ai, question, start, end, statu
 
 
 def test_when_the_ai_fails_listing_changes_still_works(client, ai):
-    def fail(texts):
+    def fail(question):
         raise AIError("secret detail")
 
-    ai.embed = fail
+    ai.embed_question = fail
     response = ask(client)
     assert response.status_code == 503
     assert "secret detail" not in response.text
@@ -171,6 +201,6 @@ def test_when_the_ai_fails_listing_changes_still_works(client, ai):
 def test_works_without_an_api_key_except_for_questions(client, monkeypatch):
     del app.dependency_overrides[get_ai]
     get_ai.cache_clear()
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assert ask(client).status_code == 503
     assert client.get("/health").status_code == 200

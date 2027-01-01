@@ -1,15 +1,17 @@
 """Creates the embeddings that search needs. Run: python -m app.embed
 
-Only changes without an embedding are sent, so a second run costs nothing.
+Only changes without an embedding are sent, so it is safe to stop and run again.
 """
 
 import os
+import time
 
 import psycopg
 
-from app.ai import AI, get_ai
+from app.ai import AI, AIBusy, get_ai
 
-BATCH_SIZE = 100
+BATCH_SIZE = 50
+MAX_WAITS = 5  # in a row, one minute each
 
 
 def embed_missing(connection: psycopg.Connection, ai: AI) -> int:
@@ -32,8 +34,9 @@ def embed_missing(connection: psycopg.Connection, ai: AI) -> int:
             return done
 
         # The section often names the feature, so it is part of what we search.
-        embeddings = ai.embed(
-            [f"{name} {version}: {section}\n{text}" for _, name, version, section, text in rows]
+        embeddings = embed_patiently(
+            ai,
+            [(f"{name} {version}: {section}", text) for _, name, version, section, text in rows],
         )
         for row, embedding in zip(rows, embeddings, strict=True):
             connection.execute(
@@ -44,8 +47,19 @@ def embed_missing(connection: psycopg.Connection, ai: AI) -> int:
         print(f"{done} changes embedded")
 
 
+def embed_patiently(ai: AI, changes: list[tuple[str, str]]) -> list[list[float]]:
+    """Free accounts have a limit per minute, so wait and try again."""
+    for _ in range(MAX_WAITS):
+        try:
+            return ai.embed_changes(changes)
+        except AIBusy:
+            print("Limit reached, waiting one minute")
+            time.sleep(60)
+    return ai.embed_changes(changes)
+
+
 def main() -> None:
-    # Each statement is saved at once, so a failure keeps the batches already paid for.
+    # Each statement is saved at once, so a failure keeps the batches already done.
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
         total = embed_missing(connection, get_ai())
     print(f"Finished: {total} new embeddings")

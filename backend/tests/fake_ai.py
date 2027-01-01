@@ -12,7 +12,13 @@ class FakeAI:
         self.embedded: list[str] = []
         self.prompts: list[str] = []
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
+    def embed_changes(self, changes: list[tuple[str, str]]) -> list[list[float]]:
+        return self._embed([f"{title} {text}" for title, text in changes])
+
+    def embed_question(self, question: str) -> list[float]:
+        return self._embed([question])[0]
+
+    def _embed(self, texts: list[str]) -> list[list[float]]:
         """Texts that share words get similar numbers."""
         self.embedded += texts
         embeddings = []

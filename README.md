@@ -35,7 +35,7 @@ The list covers versions after `from`, up to and including `to`. A change that i
 
 ## Ask a question
 
-This part needs an OpenAI API key, and OpenAI charges for it. Set a spending limit in your OpenAI account first. Add the key to `.env` as `OPENAI_API_KEY`, then start the app again and prepare the search:
+This part needs a Gemini API key, which you can create for free in [Google AI Studio](https://aistudio.google.com/apikey). On the free tier, Google may use your questions to improve its products, so don't include anything private. Add the key to `.env` as `GEMINI_API_KEY`, then start the app again and prepare the search:
 
 ```powershell
 docker compose up -d

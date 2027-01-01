@@ -18,7 +18,7 @@ def upgrade() -> None:
         """
         CREATE EXTENSION IF NOT EXISTS vector;
 
-        -- 1536 numbers is the size that text-embedding-3-small returns.
+        -- 1536 numbers is the size we ask gemini-embedding-2 for.
         -- NULL means app.embed has not processed the change yet.
         --
         -- There is no vector index on purpose. An index finds close matches quickly
