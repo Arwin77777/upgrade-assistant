@@ -1,4 +1,4 @@
-"""Downloads changelogs and stores them in Postgres. Run: python -m app.loader"""
+"""Downloads changelogs and migration guides into Postgres. Run: python -m app.loader"""
 
 import hashlib
 import os
@@ -8,6 +8,7 @@ from urllib.request import urlopen
 import psycopg
 
 from app.changelog import Release, parse_changelog
+from app.guide import parse_guide
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,11 @@ class Source:
     branch: str
     path: str
     commit_sha: str
+    guide_to: str | None = None  # for a guide: the version it upgrades to
+
+    @property
+    def kind(self) -> str:
+        return "guide" if self.guide_to else "changelog"
 
     @property
     def raw_url(self) -> str:
@@ -47,12 +53,36 @@ SOURCES = [
         path="CHANGELOG.md",
         commit_sha="0a2878cf934908b0827efe3e2915ec6d893a9990",
     ),
+    Source(
+        package="react-router",
+        repo="remix-run/react-router",
+        licence="MIT",
+        branch="v7",
+        path="docs/upgrading/v6.md",
+        commit_sha="260286f793fe5610a2aaee2aaf040c01888ef70d",
+        guide_to="7.0.0",
+    ),
+    Source(
+        package="react-router",
+        repo="remix-run/react-router",
+        licence="MIT",
+        branch="main",
+        path="docs/upgrading/v7.md",
+        commit_sha="30e51948fba1cbb78ea9f0744b2b439b046e8707",
+        guide_to="8.0.0",
+    ),
 ]
 
 
 def download(url: str) -> str:
     with urlopen(url, timeout=30) as response:
         return response.read().decode("utf-8")
+
+
+def parse(source: Source, markdown: str) -> list[Release]:
+    if source.guide_to:
+        return [parse_guide(markdown, source.guide_to)]
+    return parse_changelog(markdown)
 
 
 def store(
@@ -71,12 +101,12 @@ def store(
     document_id = connection.execute(
         """
         INSERT INTO documents (package_id, kind, source_url, commit_sha)
-        VALUES (%s, 'changelog', %s, %s)
+        VALUES (%s, %s, %s, %s)
         ON CONFLICT (source_url)
         DO UPDATE SET commit_sha = EXCLUDED.commit_sha, fetched_at = now()
         RETURNING id
         """,
-        (package_id, source.source_url, source.commit_sha),
+        (package_id, source.kind, source.source_url, source.commit_sha),
     ).fetchone()[0]
 
     added = 0
@@ -134,11 +164,11 @@ def main() -> None:
     # One transaction: if any file fails, nothing is saved.
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
         for source in SOURCES:
-            releases = parse_changelog(download(source.raw_url))
+            releases = parse(source, download(source.raw_url))
             added, removed = store(connection, source, releases)
             total = sum(len(release.changes) for release in releases)
             print(
-                f"{source.package} ({source.branch}): {len(releases)} versions, "
+                f"{source.package} {source.path} ({source.branch}): {len(releases)} versions, "
                 f"{total} changes read, {added} added, {removed} removed"
             )
 
